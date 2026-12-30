@@ -8,11 +8,13 @@ import '../models/printer_config.dart';
 import '../models/printer_state.dart';
 import '../models/sliced_file.dart';
 import '../services/file_library_service.dart';
+import '../services/github_slicer_service.dart';
 import '../services/slicer_api_service.dart';
 
 class SliceScreen extends StatefulWidget {
   final PrinterConfig config;
   final PrinterState printerState;
+  final GithubSlicerService githubSlicer;
   final SlicerApiService slicerApi;
   final FileLibraryService library;
   final ValueChanged<SlicedFile> onSlicedSaved;
@@ -21,6 +23,7 @@ class SliceScreen extends StatefulWidget {
     super.key,
     required this.config,
     required this.printerState,
+    required this.githubSlicer,
     required this.slicerApi,
     required this.library,
     required this.onSlicedSaved,
@@ -33,7 +36,7 @@ class SliceScreen extends StatefulWidget {
 class SliceScreenState extends State<SliceScreen> {
   File? _selectedFile;
   int? _selectedAmsSlot; // 0..3 or 254 (external)
-  String _material = 'PLA';
+  String _material = 'PETG';
   String _layerHeight = '0.20';
   int _infillPercent = 15;
   String _supports = 'none';
@@ -77,7 +80,9 @@ class SliceScreenState extends State<SliceScreen> {
     }
     if (!widget.config.isSlicerConfigured) {
       setState(
-        () => _errorMessage = 'Add your Hugging Face Space URL in Settings first.',
+        () => _errorMessage = widget.config.usesGithubSlicer
+            ? 'Add your GitHub token in Settings first.'
+            : 'Add your slicer API URL in Settings first.',
       );
       return;
     }
@@ -85,21 +90,38 @@ class SliceScreenState extends State<SliceScreen> {
     setState(() {
       _slicing = true;
       _errorMessage = null;
-      _statusMessage = 'Waking cloud slicer & slicing (first slice may take ~30s)…';
+      _statusMessage = widget.config.usesGithubSlicer
+          ? 'Preparing GitHub Actions slice job…'
+          : 'Waking cloud slicer & slicing…';
     });
 
     try {
-      final res = await widget.slicerApi.sliceFile(
-        baseUrl: widget.config.slicerUrl,
-        token: widget.config.slicerToken,
-        modelFile: file,
-        material: _material,
-        layerHeight: _layerHeight,
-        infillPercent: _infillPercent,
-        supports: _supports,
-        bedType: _bedType,
-        autoOrient: _autoOrient,
-      );
+      final res = widget.config.usesGithubSlicer
+          ? await widget.githubSlicer.sliceFile(
+              repo: widget.config.githubRepo,
+              token: widget.config.githubToken,
+              modelFile: file,
+              material: _material,
+              layerHeight: _layerHeight,
+              infillPercent: _infillPercent,
+              supports: _supports,
+              bedType: _bedType,
+              autoOrient: _autoOrient,
+              onStatus: (msg) {
+                if (mounted) setState(() => _statusMessage = msg);
+              },
+            )
+          : await widget.slicerApi.sliceFile(
+              baseUrl: widget.config.slicerUrl,
+              token: widget.config.slicerToken,
+              modelFile: file,
+              material: _material,
+              layerHeight: _layerHeight,
+              infillPercent: _infillPercent,
+              supports: _supports,
+              bedType: _bedType,
+              autoOrient: _autoOrient,
+            );
 
       final saved = await widget.library.saveSlicedFile(
         bytes: res.bytes,
@@ -244,6 +266,13 @@ class SliceScreenState extends State<SliceScreen> {
                         if (val != null) setState(() => _bedType = val);
                       },
               ),
+              if (_material == 'PLA' && _bedType == 'engineering_plate') ...[
+                const SizedBox(height: 6),
+                const Text(
+                  'Tip: Bambu PLA Basic does not support Engineering Plate — switch plate to Textured PEI, Cool Plate, or High Temp Plate.',
+                  style: TextStyle(fontSize: 11.5, color: Colors.amber),
+                ),
+              ],
               const SizedBox(height: 12),
               const Text(
                 'Layer height (mm)',

@@ -8,6 +8,7 @@ import 'screens/slice_screen.dart';
 import 'services/bambu_mqtt_service.dart';
 import 'services/file_library_service.dart';
 import 'services/ftps_service.dart';
+import 'services/github_slicer_service.dart';
 import 'services/slicer_api_service.dart';
 import 'widgets/printer_status_bar.dart';
 
@@ -48,6 +49,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   final _library = FileLibraryService();
+  final _githubSlicer = GithubSlicerService();
   final _slicerApi = SlicerApiService();
   final _mqtt = BambuMqttService();
   final _ftps = FtpsService();
@@ -141,6 +143,7 @@ class _HomeShellState extends State<HomeShell> {
                     key: _sliceScreenKey,
                     config: _config,
                     printerState: _mqtt.state,
+                    githubSlicer: _githubSlicer,
                     slicerApi: _slicerApi,
                     library: _library,
                     onSlicedSaved: (saved) {
@@ -160,6 +163,7 @@ class _HomeShellState extends State<HomeShell> {
                 ),
                 SettingsScreen(
                   config: _config,
+                  githubSlicer: _githubSlicer,
                   slicerApi: _slicerApi,
                   onSave: _saveConfig,
                   onReconnectPrinter: (cfg) => _mqtt.connect(cfg),

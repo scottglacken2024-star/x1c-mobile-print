@@ -1,11 +1,64 @@
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:x1c_mobile_print/models/printer_config.dart';
 import 'package:x1c_mobile_print/models/printer_state.dart';
 import 'package:x1c_mobile_print/services/bambu_mqtt_service.dart';
+import 'package:x1c_mobile_print/services/github_slicer_service.dart';
 
 void main() {
   test('default build plate is engineering_plate', () {
     expect(defaultBedType, 'engineering_plate');
     expect(bedTypeLabels[defaultBedType], 'Engineering Plate');
+  });
+
+  test('PrinterConfig defaults to free GitHub Actions slicer mode', () {
+    const cfg = PrinterConfig();
+    expect(cfg.usesGithubSlicer, isTrue);
+    expect(cfg.githubRepo, PrinterConfig.defaultGithubRepo);
+    expect(cfg.isSlicerConfigured, isFalse);
+
+    final withToken = cfg.copyWith(githubToken: 'ghp_example');
+    expect(withToken.isSlicerConfigured, isTrue);
+
+    final roundTripped = PrinterConfig.fromJson(withToken.toJson());
+    expect(roundTripped.usesGithubSlicer, isTrue);
+    expect(roundTripped.githubRepo, PrinterConfig.defaultGithubRepo);
+    expect(roundTripped.githubToken, 'ghp_example');
+  });
+
+  test('parseSlicedArtifactZip extracts .gcode.3mf and metadata.json', () {
+    final fake3mf = utf8.encode('PK-fake-3mf-data');
+    final metaJson = utf8.encode(jsonEncode({
+      'filename': 'cube.gcode.3mf',
+      'material': 'PETG',
+      'bed_type': 'engineering_plate',
+      'layer_height': '0.20',
+      'print_time_seconds': 998,
+      'filament_grams': 2.41,
+    }));
+
+    final archive = Archive()
+      ..addFile(ArchiveFile('cube.gcode.3mf', fake3mf.length, fake3mf))
+      ..addFile(ArchiveFile('metadata.json', metaJson.length, metaJson));
+    final zipBytes = ZipEncoder().encode(archive)!;
+
+    final parsed = parseSlicedArtifactZip(
+      zipBytes,
+      fallbackFilename: 'fallback.gcode.3mf',
+      fallbackMaterial: 'PLA',
+      fallbackBedType: 'textured_plate',
+      fallbackLayerHeight: '0.16',
+    );
+
+    expect(parsed.filename, 'cube.gcode.3mf');
+    expect(parsed.bytes, fake3mf);
+    expect(parsed.material, 'PETG');
+    expect(parsed.bedType, 'engineering_plate');
+    expect(parsed.layerHeight, '0.20');
+    expect(parsed.printTimeSeconds, 998);
+    expect(parsed.filamentGrams, closeTo(2.41, 0.001));
   });
 
   test('PrinterState.applyPushStatus parses X1C telemetry and AMS trays', () {

@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/printer_config.dart';
+import '../services/github_slicer_service.dart';
 import '../services/slicer_api_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   final PrinterConfig config;
+  final GithubSlicerService githubSlicer;
   final SlicerApiService slicerApi;
   final Future<void> Function(PrinterConfig updated) onSave;
   final Future<void> Function(PrinterConfig config) onReconnectPrinter;
@@ -12,6 +14,7 @@ class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.config,
+    required this.githubSlicer,
     required this.slicerApi,
     required this.onSave,
     required this.onReconnectPrinter,
@@ -25,6 +28,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _ipController;
   late final TextEditingController _serialController;
   late final TextEditingController _accessCodeController;
+  late String _slicerMode;
+  late final TextEditingController _githubRepoController;
+  late final TextEditingController _githubTokenController;
   late final TextEditingController _slicerUrlController;
   late final TextEditingController _slicerTokenController;
 
@@ -38,6 +44,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _ipController = TextEditingController(text: widget.config.ip);
     _serialController = TextEditingController(text: widget.config.serial);
     _accessCodeController = TextEditingController(text: widget.config.accessCode);
+    _slicerMode = widget.config.usesGithubSlicer
+        ? PrinterConfig.slicerModeGithub
+        : PrinterConfig.slicerModeHttp;
+    _githubRepoController = TextEditingController(text: widget.config.githubRepo);
+    _githubTokenController = TextEditingController(text: widget.config.githubToken);
     _slicerUrlController = TextEditingController(text: widget.config.slicerUrl);
     _slicerTokenController = TextEditingController(text: widget.config.slicerToken);
   }
@@ -47,6 +58,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _ipController.dispose();
     _serialController.dispose();
     _accessCodeController.dispose();
+    _githubRepoController.dispose();
+    _githubTokenController.dispose();
     _slicerUrlController.dispose();
     _slicerTokenController.dispose();
     super.dispose();
@@ -56,6 +69,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ip: _ipController.text.trim(),
         serial: _serialController.text.trim(),
         accessCode: _accessCodeController.text.trim(),
+        slicerMode: _slicerMode,
+        githubRepo: _githubRepoController.text.trim(),
+        githubToken: _githubTokenController.text.trim(),
         slicerUrl: _slicerUrlController.text.trim().replaceAll(RegExp(r'/+$'), ''),
         slicerToken: _slicerTokenController.text.trim(),
       );
@@ -74,25 +90,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!cfg.isSlicerConfigured) {
       setState(() {
         _testOk = false;
-        _testMessage = 'Enter your Hugging Face Space URL first.';
+        _testMessage = cfg.usesGithubSlicer
+            ? 'Enter your GitHub repo and token first.'
+            : 'Enter your slicer server URL first.';
       });
       return;
     }
     setState(() {
       _testingSlicer = true;
-      _testMessage = 'Contacting slicer API…';
+      _testMessage = cfg.usesGithubSlicer
+          ? 'Checking GitHub slice workflow…'
+          : 'Contacting slicer API…';
     });
     try {
-      final info = await widget.slicerApi.checkHealth(
-        cfg.slicerUrl,
-        token: cfg.slicerToken,
-      );
+      final String resolved;
+      if (cfg.usesGithubSlicer) {
+        resolved = await widget.githubSlicer.checkAccess(
+          repo: cfg.githubRepo,
+          token: cfg.githubToken,
+        );
+      } else {
+        final info = await widget.slicerApi.checkHealth(
+          cfg.slicerUrl,
+          token: cfg.slicerToken,
+        );
+        resolved =
+            'OK · ${info['slicer']} ${info['version']} · Default plate: ${info['default_bed_type']}';
+      }
       if (!mounted) return;
       setState(() {
         _testingSlicer = false;
         _testOk = true;
-        _testMessage =
-            'OK · ${info['slicer']} ${info['version']} · Default plate: ${info['default_bed_type']}';
+        _testMessage = resolved;
       });
     } catch (e) {
       if (!mounted) return;
@@ -106,6 +135,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isGithub = _slicerMode == PrinterConfig.slicerModeGithub;
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -144,28 +175,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 20),
         const Text(
-          'Cloud Headless Slicer (Hugging Face Space)',
+          'Cloud Headless Slicer',
           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
         ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _slicerUrlController,
-          decoration: const InputDecoration(
-            labelText: 'Space URL',
-            hintText: 'https://your-name-x1c-slicer.hf.space',
-            border: OutlineInputBorder(),
-          ),
-          keyboardType: TextInputType.url,
+        const SizedBox(height: 8),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(
+              value: PrinterConfig.slicerModeGithub,
+              label: Text('GitHub (Free)'),
+              icon: Icon(Icons.cloud_outlined),
+            ),
+            ButtonSegment(
+              value: PrinterConfig.slicerModeHttp,
+              label: Text('HTTP API'),
+              icon: Icon(Icons.dns_outlined),
+            ),
+          ],
+          selected: {_slicerMode},
+          onSelectionChanged: (s) => setState(() {
+            _slicerMode = s.first;
+            _testMessage = null;
+          }),
         ),
         const SizedBox(height: 10),
-        TextField(
-          controller: _slicerTokenController,
-          decoration: const InputDecoration(
-            labelText: 'API Key / HF Token (optional)',
-            border: OutlineInputBorder(),
+        if (isGithub) ...[
+          TextField(
+            controller: _githubRepoController,
+            decoration: const InputDecoration(
+              labelText: 'GitHub Repository (owner/repo)',
+              hintText: PrinterConfig.defaultGithubRepo,
+              border: OutlineInputBorder(),
+            ),
           ),
-          obscureText: true,
-        ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _githubTokenController,
+            decoration: const InputDecoration(
+              labelText: 'GitHub Personal Access Token',
+              helperText: 'Classic token (repo + workflow) or fine-grained (Contents & Actions: Read/Write)',
+              border: OutlineInputBorder(),
+            ),
+            obscureText: true,
+          ),
+        ] else ...[
+          TextField(
+            controller: _slicerUrlController,
+            decoration: const InputDecoration(
+              labelText: 'Slicer API URL',
+              hintText: 'https://your-slicer-host.example.com',
+              border: OutlineInputBorder(),
+            ),
+            keyboardType: TextInputType.url,
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _slicerTokenController,
+            decoration: const InputDecoration(
+              labelText: 'API Key / Token (optional)',
+              border: OutlineInputBorder(),
+            ),
+            obscureText: true,
+          ),
+        ],
         const SizedBox(height: 14),
         if (_testMessage != null) ...[
           Container(
