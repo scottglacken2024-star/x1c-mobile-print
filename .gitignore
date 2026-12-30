@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+android-app/build/
+android-app/.dart_tool/
+android-app/.flutter-plugins*
+android-app/android/.gradle/
+android-app/android/local.properties
+android-app/android/captures/
+*.apk
+*.aab
+*.gcode.3mf
