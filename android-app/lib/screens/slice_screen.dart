@@ -55,12 +55,12 @@ class SliceScreenState extends State<SliceScreen> {
   }
 
   Future<void> _pickModel() async {
-    final result = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['stl', '3mf', 'step', 'stp'],
     );
-    if (result == null || result.files.isEmpty) return;
-    final path = result.files.single.path;
+    if (files.isEmpty) return;
+    final path = files.first.path;
     if (path == null) return;
     setState(() {
       _selectedFile = File(path);
