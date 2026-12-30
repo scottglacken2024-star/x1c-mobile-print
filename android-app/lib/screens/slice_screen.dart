@@ -36,7 +36,7 @@ class SliceScreen extends StatefulWidget {
 class SliceScreenState extends State<SliceScreen> {
   File? _selectedFile;
   int? _selectedAmsSlot; // 0..3 or 254 (external)
-  String _material = 'PETG';
+  String _material = 'ASA';
   String _layerHeight = '0.20';
   int _infillPercent = 15;
   String _supports = 'none';

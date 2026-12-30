@@ -20,7 +20,7 @@ on:
       material:
         description: Filament material preset (PLA, PETG, ABS, ASA, TPU)
         required: false
-        default: PETG
+        default: ASA
         type: string
       layer_height:
         description: Layer height preset (0.16, 0.20, 0.24)
@@ -205,7 +205,7 @@ jobs:
           result = slice_model(
               input_path=input_path,
               work_dir=work_dir,
-              material=os.environ.get("MATERIAL", "PETG"),
+              material=os.environ.get("MATERIAL", "ASA"),
               layer_height=os.environ.get("LAYER_HEIGHT", "0.20"),
               infill_percent=int(os.environ.get("INFILL_PERCENT", "15")),
               supports=os.environ.get("SUPPORTS", "none"),
